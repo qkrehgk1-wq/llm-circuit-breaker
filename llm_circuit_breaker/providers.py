@@ -121,7 +121,19 @@ def openrouter_tier(api_key: str, model: str = "google/gemini-2.5-flash", name: 
     return Tier(name=name or f"openrouter:{model}", call=_call)
 
 
-def gemini_tier(api_key: str, model: str = "gemini-2.5-flash", name: str = None) -> Tier:
+def gemini_tier(
+    api_key: str,
+    model: str = "gemini-2.5-flash",
+    name: str = None,
+    thinking_budget: int = 0,
+) -> Tier:
+    """Gemini 2.5 models spend "thinking" tokens from the same budget as
+    maxOutputTokens by default, which can silently eat the whole
+    max_tokens allowance and truncate or empty out the visible answer.
+    thinking_budget defaults to 0 (thinking disabled) so max_tokens means
+    what callers of a budget-enforcing circuit breaker expect it to mean.
+    Pass a positive value to allow the model to think (leaves less of
+    max_tokens for the actual answer)."""
     import requests
 
     def _call(system: str, user: str, max_tokens: int):
@@ -131,7 +143,10 @@ def gemini_tier(api_key: str, model: str = "gemini-2.5-flash", name: str = None)
             json={
                 "contents": [{"parts": [{"text": user}]}],
                 "systemInstruction": {"parts": [{"text": system}]},
-                "generationConfig": {"maxOutputTokens": max_tokens},
+                "generationConfig": {
+                    "maxOutputTokens": max_tokens,
+                    "thinkingConfig": {"thinkingBudget": thinking_budget},
+                },
             },
             timeout=60,
         )
