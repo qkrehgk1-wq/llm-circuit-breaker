@@ -88,6 +88,33 @@ LLM spend  (llm_spend.jsonl)
      ollama:gemma:2b                  260 calls   $0.0000
 ```
 
+## v0.3 — a statusline for your shell prompt
+
+`cost` is a report you ask for. `statusline` is one line meant to show up
+*without asking* — every time you open a terminal, not in a separate app
+you have to keep running:
+
+```bash
+llm-cb statusline --daily-limit 5
+# LLM $1.20/$5.00 [##--------] 24%
+```
+
+It only speaks up when something's off — `OK` is silent by design, `WARN`
+appears at 80%, `OVER` once you've crossed the limit:
+
+```text
+LLM $4.90/$5.00 [#########-] 98% WARN
+LLM $5.10/$5.00 [##########] 100% OVER
+```
+
+No `--daily-limit`? Then there's no verdict to give, so it just shows
+today's spend: `LLM $1.20 today`. `--total-limit` switches the whole line
+(spend, percent, verdict) to all-time instead of today; `--json` gives the
+same numbers as data. Wire it into PowerShell, bash/zsh, or a
+[Starship](https://starship.rs) module in
+[docs/statusline.md](docs/statusline.md) — five minutes, no background
+process, no new credentials read from other tools.
+
 ## How it decides
 
 1. Check today's + all-time spend against your limits (a plain JSONL
