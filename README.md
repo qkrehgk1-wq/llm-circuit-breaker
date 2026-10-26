@@ -169,3 +169,7 @@ pytest
 ## License
 
 MIT
+
+---
+
+**Write-up (Korean):** [AI 요금 폭탄 막는 '차단기'를 만들었는데, 석 달 동안 아무도 몰랐다](https://kaharana1.mycafe24.com/?p=1773) — real ledger numbers and the bug found by dogfooding.
