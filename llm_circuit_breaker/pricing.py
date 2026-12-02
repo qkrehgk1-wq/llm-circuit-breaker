@@ -13,6 +13,10 @@ PRICING = {
     "gemini-2.5-flash": {"input": 0.30, "output": 2.50},
     "gemini-2.5-pro": {"input": 1.25, "output": 5.0},
     "google/gemini-2.5-flash": {"input": 0.30, "output": 2.50},
+    # 2026-12 기본 모델. 2.5-flash는 폐기(3.5-flash-lite로 자동 라우팅)됐고,
+    # 단가는 같다(Google AI Studio, 2026-12 기준 $0.30/$2.50 per 1M).
+    "gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50},
+    "google/gemini-3.5-flash-lite": {"input": 0.30, "output": 2.50},
     "anthropic/claude-sonnet-4.5": {"input": 3.0, "output": 15.0},
     "openai/gpt-4o-mini": {"input": 0.15, "output": 0.60},
     # Frontier open-weight model, served via OpenRouter — cheap enough to carry

@@ -4,6 +4,8 @@ is about 5 lines — see README for the pattern.
 """
 from __future__ import annotations
 
+import warnings
+
 from .breaker import Tier
 from .pricing import estimate_cost
 
@@ -96,7 +98,7 @@ def openai_tier(
                 stream_call=_stream, estimate=_estimate)
 
 
-def openrouter_tier(api_key: str, model: str = "google/gemini-2.5-flash", name: str = None) -> Tier:
+def openrouter_tier(api_key: str, model: str = "google/gemini-3.5-flash-lite", name: str = None) -> Tier:
     import requests
 
     def _call(system: str, user: str, max_tokens: int):
@@ -121,19 +123,71 @@ def openrouter_tier(api_key: str, model: str = "google/gemini-2.5-flash", name: 
     return Tier(name=name or f"openrouter:{model}", call=_call)
 
 
+THINKING_LEVELS = ("minimal", "low", "medium", "high")
+
+
+def is_gemini3(model: str) -> bool:
+    """Gemini 3.x 이상인가 — thinking 제어가 thinkingBudget → thinkingLevel로 바뀐 경계."""
+    return model.startswith("gemini-3")
+
+
+def budget_to_thinking_level(budget: int) -> str:
+    """구 thinking_budget 값(토큰)을 3.x thinkingLevel 로 옮긴다.
+
+    0 → minimal(사고 거의 없음), 작은 예산 → low, 중간 → medium, 큰 예산 → high.
+    """
+    if budget <= 0:
+        return "minimal"
+    if budget <= 2048:
+        return "low"
+    if budget <= 8192:
+        return "medium"
+    return "high"
+
+
 def gemini_tier(
     api_key: str,
-    model: str = "gemini-2.5-flash",
+    model: str = "gemini-3.5-flash-lite",
     name: str = None,
-    thinking_budget: int = 0,
+    thinking_budget: int | None = None,
+    thinking_level: str | None = None,
 ) -> Tier:
-    """Gemini 2.5 models spend "thinking" tokens from the same budget as
+    """Gemini tier.
+
+    Gemini 2.5 models spend "thinking" tokens from the same budget as
     maxOutputTokens by default, which can silently eat the whole
-    max_tokens allowance and truncate or empty out the visible answer.
-    thinking_budget defaults to 0 (thinking disabled) so max_tokens means
-    what callers of a budget-enforcing circuit breaker expect it to mean.
-    Pass a positive value to allow the model to think (leaves less of
-    max_tokens for the actual answer)."""
+    max_tokens allowance and truncate or empty out the visible answer. So this
+    tier always pins the thinking setting instead of leaving it to the default.
+
+    Gemini 3.x (the default model `gemini-3.5-flash-lite`):
+        thinking is controlled with `thinking_level` (`minimal` / `low` /
+        `medium` / `high`). Defaults to `minimal` — 3.5 Flash-Lite's own default —
+        so max_tokens still means what callers of a budget-enforcing circuit
+        breaker expect it to mean.
+
+    Gemini 2.5 and older:
+        legacy `thinking_budget` (tokens), default 0 = thinking disabled.
+
+    `thinking_budget` stays accepted for backward compatibility, but on 3.x it is
+    only a *deprecated alias*: the value is translated to a thinking level and a
+    DeprecationWarning is emitted (the API itself deprecates thinkingBudget and
+    mixing it with thinkingLevel returns 400).
+    """
+    import requests
+
+    gemini3 = is_gemini3(model)
+    if thinking_level is not None and thinking_level not in THINKING_LEVELS:
+        raise ValueError(
+            f"thinking_level must be one of {THINKING_LEVELS}, got {thinking_level!r}"
+        )
+    if gemini3 and thinking_budget is not None:
+        warnings.warn(
+            "thinking_budget is deprecated for Gemini 3.x — it is translated to "
+            "thinkingLevel. Pass thinking_level='minimal'|'low'|'medium'|'high' instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+
     import requests
 
     def _call(system: str, user: str, max_tokens: int):
@@ -143,10 +197,9 @@ def gemini_tier(
             json={
                 "contents": [{"parts": [{"text": user}]}],
                 "systemInstruction": {"parts": [{"text": system}]},
-                "generationConfig": {
-                    "maxOutputTokens": max_tokens,
-                    "thinkingConfig": {"thinkingBudget": thinking_budget},
-                },
+                "generationConfig": gemini_generation_config(
+                    model, max_tokens, thinking_budget, thinking_level
+                ),
             },
             timeout=60,
         )
@@ -158,6 +211,21 @@ def gemini_tier(
         return text, cost
 
     return Tier(name=name or f"gemini:{model}", call=_call)
+
+
+def gemini_generation_config(model: str, max_tokens: int, thinking_budget=None, thinking_level=None) -> dict:
+    """모델 세대에 맞는 generationConfig. (요청에 싣는 값이니 노출해 두면 검증이 쉽다.)"""
+    config: dict = {"maxOutputTokens": max_tokens}
+    if is_gemini3(model):
+        level = thinking_level
+        if level is None:
+            level = "minimal" if thinking_budget is None else budget_to_thinking_level(thinking_budget)
+        config["thinkingConfig"] = {"thinkingLevel": level}
+    else:
+        config["thinkingConfig"] = {
+            "thinkingBudget": 0 if thinking_budget is None else int(thinking_budget)
+        }
+    return config
 
 
 def ollama_tier(model: str = "gemma:2b", base_url: str = "http://localhost:11434", name: str = None) -> Tier:
